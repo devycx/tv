@@ -411,6 +411,10 @@ function WatchContent() {
                       [qualityKey(sourceKey, vodId)]: { height, from: 'play', timestamp: Date.now() },
                     });
                   }}
+                  // 真正起播才记源偏好：给用户下次搜索时把能播的源排前面（store 内有冷却，连播不刷分）
+                  onPlaybackStart={() => {
+                    if (sourceKey) useAppStore.getState().recordSourcePreference(sourceKey);
+                  }}
                   // 播放中源故障（重试耗尽/直连硬失败）：自动弹出换源面板，别只留一条 hint
                   onRequestSwitchSource={() => setSwitchOpen(true)}
                 />

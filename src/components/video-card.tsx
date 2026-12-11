@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent
 import type { SearchResultItem, SourceConfig } from '@/lib/types';
 import { readQuality, useAppStore } from '@/lib/store';
 import { qualityKey } from '@/lib/quality';
+import { preferenceScores } from '@/lib/source-preference';
 import { compactRemarks, episodeCountOf } from '@/lib/remarks';
 import type { AggregatedGroup } from '@/lib/search-groups';
 import { variantOf } from '@/lib/search-variants';
@@ -49,6 +50,11 @@ export const AggregatedCard = memo(function AggregatedCard({
 }: AggregatedCardProps) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
+  // 用户层面源偏好：曾换源成功并起播的源，下次同剧（及其他剧）优先排在第一行。
+  // 偏好按 sourceKey 记分，画质探测只代表 m3u8 有分辨率、不等于此用户能播，
+  // 所以偏好压过画质作为更权威的「我能看」信号。
+  const rawPreference = useAppStore((s) => s.sourcePreference);
+  const prefScores = useMemo(() => preferenceScores(rawPreference), [rawPreference]);
   const [expanded, setExpanded] = useState(false);
   /**
    * 封面候选链：同一组里各源可能给了不同封面，第一张加载失败时换下一张，
@@ -117,9 +123,11 @@ export const AggregatedCard = memo(function AggregatedCard({
   const singleItem = multi ? undefined : group.items[0];
   const singleKey = singleItem ? qualityKey(singleItem.sourceKey, singleItem.vodId) : undefined;
 
-  // 展开面板按「正片优先 → 画质降序 → 集数降序」排：同一部剧里画质最高、集数最全的
-  // 正片源排第一，用户不必自己横向比较三行灰字。解说排到最后——封面直达播放取第一行，
-  // 点封面时不能先播到一段电影解说；都没探到 / 同分时保持原有源顺序。
+  // 展开面板按「正片优先 → 用户偏好源 → 画质降序 → 集数降序」排：同一部剧里，
+  // 用户曾换源起播成功的源排第一（画质探测只代表 m3u8 有分辨率、不等于此用户能播，
+  // 偏好是更权威的「我能看」信号），其次是画质最高、集数最全的正片源。
+  // 解说排到最后——封面直达播放取第一行，点封面时不能先播到一段电影解说；
+  // 都没探到 / 同分时保持原有源顺序。
   const heightOf = (item: SearchResultItem) =>
     readQuality(item.sourceKey, item.vodId)?.height ?? qualities[qualityKey(item.sourceKey, item.vodId)]?.height ?? 0;
   const sortedItems = useMemo(() => {
@@ -129,6 +137,9 @@ export const AggregatedCard = memo(function AggregatedCard({
         const commentaryRank = (item: SearchResultItem) => (variantOf(item)?.commentary ? 1 : 0);
         const byVariant = commentaryRank(a.item) - commentaryRank(b.item);
         if (byVariant !== 0) return byVariant;
+        // 用户层面偏好：曾起播成功的源压过纯画质结论，分数高的在前；同分继续比画质
+        const byPreference = (prefScores[b.item.sourceKey] ?? 0) - (prefScores[a.item.sourceKey] ?? 0);
+        if (byPreference !== 0) return byPreference;
         const byHeight = heightOf(b.item) - heightOf(a.item);
         if (byHeight !== 0) return byHeight;
         // 集数只做同画质内的次级排序：源站备注里写着「全34集」/「更新至12集」，
@@ -138,9 +149,10 @@ export const AggregatedCard = memo(function AggregatedCard({
         return a.index - b.index;
       })
       .map((entry) => entry.item);
-    // qualities 变化时重排：探测结果逐条回来，先到的更好画质要能立刻升到第一行
+    // qualities / 偏好变化时重排：探测结果逐条回来，先到的更好画质要能立刻升到第一行；
+    // 用户刚换源成功后偏好写入，也要立刻反映到第一行
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [group.items, qualities]);
+  }, [group.items, qualities, prefScores]);
   const bestHeight = sortedItems.reduce((max, item) => Math.max(max, heightOf(item)), 0);
   // 封面直达播放用哪个源：排序后的第一行（画质最高；都没结论时沿用源顺序）。
   // 播放页随时可「切换资源」，所以不需要让用户先选源再播。

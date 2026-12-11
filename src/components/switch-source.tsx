@@ -7,6 +7,7 @@ import type { SourceConfig, SearchResultItem } from '@/lib/types';
 import { buildWatchUrl, cn } from '@/lib/utils';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { qualityKey, qualityLabel } from '@/lib/quality';
+import { preferenceScores } from '@/lib/source-preference';
 import { useToast } from './toast';
 import { Icon } from './icon';
 import { SmartImage } from './smart-image';
@@ -174,14 +175,19 @@ export function SwitchSourceModal({
     if (targets.length > 0) probe(targets);
   }, [phase, candidates, probe]);
 
+  // 用户层面源偏好：此前换源起播成功的源优先于纯测速结果。当前播放源仍置顶——
+  // 打开面板是为了「从这里换出去」，当前源要作为对照基准留在第一格。
+  const prefScores = useMemo(() => preferenceScores(store.sourcePreference), [store.sourcePreference]);
   const sorted = useMemo(() => [...candidates].sort((a, b) => {
     const aCurrent = isCurrentCandidate(a, currentSourceKey, currentVodId);
     const bCurrent = isCurrentCandidate(b, currentSourceKey, currentVodId);
     if (aCurrent !== bCurrent) return aCurrent ? -1 : 1;
+    const byPreference = (prefScores[b.source.key] ?? 0) - (prefScores[a.source.key] ?? 0);
+    if (byPreference !== 0) return byPreference;
     const msA = a.ok ? a.ms ?? 99_999 : 99_999;
     const msB = b.ok ? b.ms ?? 99_999 : 99_999;
     return msA - msB;
-  }), [candidates, currentSourceKey, currentVodId]);
+  }), [candidates, currentSourceKey, currentVodId, prefScores]);
 
   /**
    * 面板展示的源：优先用户点过的那个；还没点过时先落到「第一个可切换的源」——

@@ -5,6 +5,7 @@ import { fetchLivePlaylistDirect, livePlaylistApiUrl } from './live-playlist';
 import { UNAUTHORIZED_EVENT } from './unauthorized-event';
 import { isPasswordSetupResponse } from './api-failure';
 import { compareSearchResults } from './relevance';
+import { preferenceScores } from './source-preference';
 import { useAppStore, type SourceHealthEntry } from './store';
 
 /** 401/503 全局事件名；对外导出保持兼容（事件常量已抽到 unauthorized-event，避免循环依赖） */
@@ -147,7 +148,8 @@ export const api = {
     if (allChunks.length === 0) return { list: [], failures: [] };
     // 源少时保持单请求：拆批只会多一次 invocation，排队本来就不存在
     if (allChunks.length === 1) {
-      return searchOnce(wd, allChunks[0], filterAdult, onSource, signal, timeoutMs);
+      const single = await searchOnce(wd, allChunks[0], filterAdult, onSource, signal, timeoutMs);
+      return applySourcePreference(single, wd);
     }
 
     // 每个独立 invocation 各自拥有「等待响应头」的连接槽，快源先发、慢源延后 250ms，
@@ -164,7 +166,7 @@ export const api = {
     });
 
     const parts = await Promise.all([...fastPromises, ...slowPromises]);
-    return mergeSearchResponses(parts, wd);
+    return applySourcePreference(mergeSearchResponses(parts, wd), wd);
   },
 
   detail: (id: string, source: SourceConfig, signal?: AbortSignal) => {
@@ -444,6 +446,19 @@ function mergeSearchResponses(parts: SearchResponse[], wd: string): SearchRespon
   return filteredAdultCount > 0
     ? { list, failures: parts.flatMap((part) => part.failures), filteredAdultCount }
     : { list, failures: parts.flatMap((part) => part.failures) };
+}
+
+/**
+ * 用用户源偏好对最终结果做稳定重排。
+ * - 服务端排序不感知偏好，这里在客户端统一出口重排，覆盖「单批直返」与「多批合并」两条路径；
+ * - 偏好只在同档结果里生效，见 compareSearchResults；无偏好时不产生新数组，零开销。
+ */
+function applySourcePreference(result: SearchResponse, keyword: string): SearchResponse {
+  const pref = typeof window !== 'undefined' ? useAppStore.getState().sourcePreference : undefined;
+  if (!pref || Object.keys(pref).length === 0) return result;
+  const scores = preferenceScores(pref);
+  const list = [...result.list].sort((a, b) => compareSearchResults(a, b, keyword, scores));
+  return { ...result, list };
 }
 
 /** 聚合搜索流式消费：逐源回调 + 最终聚合结果（NDJSON 行协议） */

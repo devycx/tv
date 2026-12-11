@@ -135,6 +135,11 @@ interface PlayerShellProps {
    * 下次搜索同一部剧就能直接显示画质，不必再探测。
    */
   onQuality?: (height: number) => void;
+  /**
+   * 视频真正开始播放时回调（video:playing），用于记录用户对源的偏好。
+   * 只在起播触发，加载/探测阶段不算；父级用冷却机制防止连播刷分。
+   */
+  onPlaybackStart?: () => void;
   /** 恢复策略判源不可用（重试耗尽/格式硬失败）时回调：父级弹出换源面板 */
   onRequestSwitchSource?: (reason: string) => void;
   /** 控制条上的上一集 / 下一集：不在播放器里也能切集，省得回到页面按钮 */
@@ -169,6 +174,7 @@ export function PlayerShell({
   onDownload,
   onAutoplayChange,
   onQuality,
+  onPlaybackStart,
   onRequestSwitchSource,
   onPrevEpisode,
   onNextEpisode,
@@ -191,14 +197,14 @@ export function PlayerShell({
     url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
     pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
     episodeKey, nextUrl, nextEpisodeKey,
-    getRestorePosition, onTimeUpdate, onEnded, onPause, onDownload, onAutoplayChange, onQuality, onRequestSwitchSource,
+    getRestorePosition, onTimeUpdate, onEnded, onPause, onDownload, onAutoplayChange, onQuality, onPlaybackStart, onRequestSwitchSource,
     onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode,
   });
   propsRef.current = {
     url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
     pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
     episodeKey, nextUrl, nextEpisodeKey,
-    getRestorePosition, onTimeUpdate, onEnded, onPause, onDownload, onAutoplayChange, onQuality, onRequestSwitchSource,
+    getRestorePosition, onTimeUpdate, onEnded, onPause, onDownload, onAutoplayChange, onQuality, onPlaybackStart, onRequestSwitchSource,
     onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode,
   };
 
@@ -1184,6 +1190,7 @@ export function PlayerShell({
     const onPlaying = () => {
       mediaSession.setPlaybackState('playing');
       syncPosition();
+      propsRef.current.onPlaybackStart?.();
     };
     const onPause = () => {
       mediaSession.setPlaybackState('paused');

@@ -5,6 +5,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import type { QualityEntry, SourceConfig, LiveSourceConfig, SourceSearchOutcome } from './types';
 import { migrateSkipMarks, type SkipMark, type SkipSegment } from './skip-marks';
 import { isQualityEntryFresh, mergeQualityEntries, qualityKey } from './quality';
+import { mergeSourcePreference, type SourcePreferenceEntry } from './source-preference';
 import { clearLiveProbeResultsDb, loadLiveProbeResults, saveLiveProbeResults } from './db';
 import { PERSIST_KEY, createThrottledStorage, subscribePersistChanges } from './persist-storage';
 import { DEFAULT_SOURCE_TIMEOUT_MS } from './search-timeout';
@@ -236,6 +237,8 @@ interface AppState extends AppSettings {
   sourceHealth: Record<string, SourceHealthEntry>;
   /** 画质缓存（按 `sourceKey:vodId`）：播放实测与搜索时懒探测共用一份 */
   qualityMap: Record<string, QualityEntry>;
+  /** 源偏好（按 sourceKey）：换源后真正能播的源累计加分，搜索同档结果优先展示 */
+  sourcePreference: Record<string, SourcePreferenceEntry>;
   /** 已出现过的 env 预置订阅 URL（持久化：用户删除后不再被自动加回） */
   envSubsSeen: string[];
   addCustomApi: (api: Omit<SourceConfig, 'key'> & { key?: string }) => void;
@@ -302,6 +305,13 @@ interface AppState extends AppSettings {
    * 播放时的 videoHeight 才是真实分辨率，实测一旦拿到就覆盖探测结果。
    */
   setQuality: (entries: Record<string, QualityEntry>) => void;
+  /**
+   * 记录一次「该源播放成功」，给用户偏好加分。
+   * 冷却期内重复调用不加分，所以自动连播每集都触发也不会刷分。
+   */
+  recordSourcePreference: (sourceKey: string) => void;
+  /** 清除源偏好：传 key 清单个，不传清空全部 */
+  clearSourcePreference: (sourceKey?: string) => void;
   /** 写入/更新一部剧的跳过片段（整体替换 segments，空数组表示清除） */
   setSkipMark: (key: string, segments: SkipSegment[]) => void;
   /** 本剧跳过总开关：关闭后保留标记但不生效 */
@@ -349,6 +359,7 @@ export const useAppStore = create<AppState>()(
       liveProbeResults: {},
       sourceHealth: {},
       qualityMap: {},
+      sourcePreference: {},
       envSubsSeen: [],
       selectedKeys: [],
       sourceSelectionTouched: false,
@@ -807,6 +818,23 @@ export const useAppStore = create<AppState>()(
         set({ qualityMap: mergeQualityEntries(get().qualityMap, entries) });
       },
 
+      recordSourcePreference: (sourceKey) => {
+        if (!sourceKey) return;
+        // 合并/冷却/淘汰规则见 mergeSourcePreference（纯函数，单测覆盖）
+        set({ sourcePreference: mergeSourcePreference(get().sourcePreference, sourceKey) });
+      },
+
+      clearSourcePreference: (sourceKey) => {
+        if (!sourceKey) {
+          set({ sourcePreference: {} });
+          return;
+        }
+        const rest = { ...get().sourcePreference };
+        if (!(sourceKey in rest)) return;
+        delete rest[sourceKey];
+        set({ sourcePreference: rest });
+      },
+
       setSkipMark: (key, segments) => {
         const marks = get().skipMarks;
         // 空片段列表整条删除，持久化快照里不留空壳条目
@@ -977,6 +1005,7 @@ export const useAppStore = create<AppState>()(
         liveRecent: s.liveRecent,
         sourceHealth: s.sourceHealth,
         qualityMap: s.qualityMap,
+        sourcePreference: s.sourcePreference,
         envSubsSeen: s.envSubsSeen,
         yellowFilter: s.yellowFilter,
         adFilter: s.adFilter,

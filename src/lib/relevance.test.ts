@@ -95,4 +95,28 @@ describe('compareSearchResults', () => {
     expect(compareSearchResults(a, b, '色戒')).toBeGreaterThan(0);
     expect(compareSearchResults(b, a, '色戒')).toBeLessThan(0);
   });
+
+  it('源偏好只在同档生效：把用户常看的源排前面', () => {
+    const a = { name: '色戒', year: '2007', sourceName: '乙源', sourceKey: 'B' };
+    const b = { name: '色戒', year: '2007', sourceName: '甲源', sourceKey: 'A' };
+    // 无偏好时按源名：甲源(A)在前，乙源(B)在后
+    expect(compareSearchResults(a, b, '色戒')).toBeGreaterThan(0);
+    // 有偏好时 B 源加分反超，即便源名排序靠后
+    const pref = { B: 3 };
+    expect(compareSearchResults(a, b, '色戒', pref)).toBeLessThan(0);
+    expect(compareSearchResults(b, a, '色戒', pref)).toBeGreaterThan(0);
+  });
+
+  it('源偏好不越档：相关性更高的结果仍排前面', () => {
+    const exact = { name: '色戒', year: '2007', sourceName: '乙源', sourceKey: 'B' };
+    const prefix = { name: '色戒未删减', year: '2007', sourceName: '甲源', sourceKey: 'A' };
+    // A 源偏好很高，但「色戒未删减」是前缀命中，压不过完全相等的「色戒」
+    expect(compareSearchResults(prefix, exact, '色戒', { A: 8 })).toBeGreaterThan(0);
+  });
+
+  it('不传偏好表时行为与旧版完全一致', () => {
+    const a = { name: '色戒', year: '2007', sourceName: '乙源', sourceKey: 'B' };
+    const b = { name: '色戒', year: '2007', sourceName: '甲源', sourceKey: 'A' };
+    expect(compareSearchResults(a, b, '色戒', undefined)).toBe(compareSearchResults(a, b, '色戒'));
+  });
 });

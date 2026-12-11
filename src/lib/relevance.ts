@@ -30,6 +30,8 @@ export interface RankableItem {
   name?: string;
   year?: string;
   sourceName?: string;
+  /** 所属源 key：仅客户端排序时用于匹配用户源偏好，服务端不传 */
+  sourceKey?: string;
 }
 
 const SCORE_EXACT = 100;
@@ -107,7 +109,12 @@ export function parseYear(year?: string): number {
  * 最后两级只为了保证「同样输入永远同样顺序」——流式搜索逐个源追加结果时，
  * 顺序不稳定会让用户刚要点的那张卡片跳走。
  */
-export function compareSearchResults(a: RankableItem, b: RankableItem, keyword: string): number {
+export function compareSearchResults(
+  a: RankableItem,
+  b: RankableItem,
+  keyword: string,
+  preference?: Record<string, number>
+): number {
   const ma = matchTitle(a.name, keyword);
   const mb = matchTitle(b.name, keyword);
   if (ma.score !== mb.score) return mb.score - ma.score;
@@ -122,6 +129,15 @@ export function compareSearchResults(a: RankableItem, b: RankableItem, keyword: 
     if (ya === 0) return 1;
     if (yb === 0) return -1;
     return yb - ya;
+  }
+
+  // 用户源偏好：只在「相关性/写法/年份都相同」的同档结果里生效——
+  // 同一部剧有多个源时，把用户上次成功播放过的源排前面。绝不越档，
+  // 否则会把不相关或更旧的结果顶上来。服务端调用不传该参数，行为不变。
+  if (preference) {
+    const pa = a.sourceKey ? preference[a.sourceKey] ?? 0 : 0;
+    const pb = b.sourceKey ? preference[b.sourceKey] ?? 0 : 0;
+    if (pa !== pb) return pb - pa;
   }
 
   const byName = (a.name ?? '').localeCompare(b.name ?? '', 'zh-Hans-CN');
