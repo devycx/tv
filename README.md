@@ -4,8 +4,7 @@
 
 ```mermaid
 flowchart LR
-  U[浏览器 · Next.js 页面 + ArtPlayer] --> GA[Cloudflare Access 门禁]
-  GA --> MW[middleware 登录校验]
+  U[浏览器 · Next.js 页面 + ArtPlayer] --> MW[middleware 登录校验<br/>站内 PASSWORD]
   MW --> CE[cf-entry 边缘缓存]
   CE --> API["/api 路由<br/>search / detail / cover / live 等 13 个"]
   API --> SRC[公开采集站 / 直播源]
